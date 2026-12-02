@@ -73,6 +73,15 @@ final class FinanceStore: ObservableObject {
     func addPerson(_ person: Person) {
         people.append(person); save()
     }
+
+    // Remove a person and their associated ledger entries together.
+    // This prevents orphaned transactions from remaining in the local ledger.
+    func deletePerson(_ person: Person) {
+        people.removeAll { $0.id == person.id }
+        entries.removeAll { $0.personID == person.id }
+        save()
+    }
+
     func addEntry(_ entry: LedgerEntry) {
         entries.append(entry)
         if entry.kind == "Repayment received" {
@@ -527,6 +536,8 @@ struct DashboardView: View {
 struct PeopleView: View {
     @EnvironmentObject var store: FinanceStore
     @State private var showAdd = false
+    @State private var personToDelete: Person?
+
     var body: some View {
         NavigationStack {
             List {
@@ -540,10 +551,38 @@ struct PeopleView: View {
                             if !p.upiID.isEmpty { Text("UPI: \(p.upiID)").font(.caption2).foregroundStyle(.secondary) }
                         }
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            personToDelete = p
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                    }
                 }
-            }.navigationTitle("People")
+            }
+            .navigationTitle("People")
             .toolbar { Button { showAdd = true } label: { Image(systemName: "plus") } }
             .sheet(isPresented: $showAdd) { AddPersonView() }
+            .confirmationDialog(
+                "Remove this person?",
+                isPresented: Binding(
+                    get: { personToDelete != nil },
+                    set: { if !$0 { personToDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Remove Person and Ledger", role: .destructive) {
+                    if let person = personToDelete {
+                        store.deletePerson(person)
+                    }
+                    personToDelete = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    personToDelete = nil
+                }
+            } message: {
+                Text("This permanently removes the person and all ledger transactions associated with them from this iPhone. This action cannot be undone.")
+            }
         }
     }
 }
