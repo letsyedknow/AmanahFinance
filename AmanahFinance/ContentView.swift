@@ -2,6 +2,77 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+private struct SMSReminderRegistration: Encodable {
+    let phone: String
+    let name: String
+    let amount: Double
+    let currency: String
+    let consent: Bool
+    let enabled: Bool
+}
+
+private struct SMSReminderPaidMonth: Encodable {
+    let month: String
+}
+
+enum SMSReminderService {
+    static func register(baseURL: String, token: String, phone: String, name: String,
+                         amount: Double, currency: String) async throws {
+        let url = try endpoint(baseURL, path: "/api/reminders")
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(
+            SMSReminderRegistration(phone: phone, name: name, amount: amount,
+                                    currency: currency, consent: true, enabled: true)
+        )
+        try await validate(request)
+    }
+
+    static func disable(baseURL: String, token: String) async throws {
+        let url = try endpoint(baseURL, path: "/api/reminders")
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        try await validate(request)
+    }
+
+    static func markPaid(month: String) async {
+        let defaults = UserDefaults.standard
+        guard let baseURL = defaults.string(forKey: "smsBackendURL"),
+              let token = defaults.string(forKey: "smsAPIToken"),
+              !baseURL.isEmpty, !token.isEmpty else { return }
+        do {
+            let url = try endpoint(baseURL, path: "/api/reminders/paid")
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.httpBody = try JSONEncoder().encode(SMSReminderPaidMonth(month: month))
+            try await validate(request)
+        } catch {
+            print("Could not sync paid installment to SMS service: \(error)")
+        }
+    }
+
+    private static func endpoint(_ baseURL: String, path: String) throws -> URL {
+        guard let base = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let url = URL(string: path, relativeTo: base),
+              url.scheme == "https" || url.scheme == "http" else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
+    private static func validate(_ request: URLRequest) async throws {
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+    }
+}
+
 // Amanah Finance — iOS MVP
 // Local-first prototype. No bank credentials or payment collection are handled.
 
@@ -96,7 +167,13 @@ final class FinanceStore: ObservableObject {
     }
     func setStatus(_ installment: Installment, _ status: String) {
         guard let i = installments.firstIndex(where: { $0.id == installment.id }) else { return }
-        installments[i].status = status; save()
+        installments[i].status = status
+        save()
+        if status == "Paid" {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM"
+            Task { await SMSReminderService.markPaid(month: formatter.string(from: installment.dueDate)) }
+        }
     }
     func addAgreement(_ agreement: FinanceAgreement) {
         agreements.append(agreement); save()
@@ -809,8 +886,16 @@ struct RecordPaymentView: View {
 }
 
 struct SettingsView: View {
+    @EnvironmentObject var store: FinanceStore
     @StateObject private var reminders = ReminderManager()
     @State private var receivingUPI = ""
+    @State private var smsBackendURL = UserDefaults.standard.string(forKey: "smsBackendURL") ?? ""
+    @State private var smsAPIToken = UserDefaults.standard.string(forKey: "smsAPIToken") ?? ""
+    @State private var receiverSMSPhone = UserDefaults.standard.string(forKey: "receiverSMSPhone") ?? "+919800172410"
+    @State private var receiverSMSName = UserDefaults.standard.string(forKey: "receiverSMSName") ?? "there"
+    @State private var receiverSMSConsent = UserDefaults.standard.bool(forKey: "receiverSMSConsent")
+    @State private var smsStatus = ""
+    @State private var smsWorking = false
     @State private var showUPI = false
     private var collectionLink: URL? {
         let saved = UserDefaults.standard.string(forKey: "receivingUPI") ?? receivingUPI
@@ -838,6 +923,61 @@ struct SettingsView: View {
                     Button("Enable / refresh reminders") { reminders.requestAndSchedule() }
                     Text("Notifications are scheduled locally on this iPhone at 9:00 AM. Allow notifications when iOS asks.")
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Receiver SMS reminders") {
+                    TextField("SMS backend URL (HTTPS)", text: $smsBackendURL)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                    SecureField("SMS API token", text: $smsAPIToken)
+                        .textInputAutocapitalization(.never)
+                    TextField("Receiver name", text: $receiverSMSName)
+                    TextField("Receiver phone (+country code)", text: $receiverSMSPhone)
+                        .keyboardType(.phonePad)
+                    Toggle("Receiver has agreed to SMS reminders", isOn: $receiverSMSConsent)
+                    Text("Only enable this after the receiver has explicitly agreed. Messages are sent on the 20th, 24th, 25th and 26th at 9:00 AM in the backend's configured timezone. The receiver can opt out by replying STOP where supported by the SMS provider.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button(smsWorking ? "Connecting…" : "Enable receiver SMS reminders") {
+                        Task {
+                            smsWorking = true
+                            smsStatus = ""
+                            UserDefaults.standard.set(smsBackendURL, forKey: "smsBackendURL")
+                            UserDefaults.standard.set(smsAPIToken, forKey: "smsAPIToken")
+                            UserDefaults.standard.set(receiverSMSPhone, forKey: "receiverSMSPhone")
+                            UserDefaults.standard.set(receiverSMSName, forKey: "receiverSMSName")
+                            UserDefaults.standard.set(receiverSMSConsent, forKey: "receiverSMSConsent")
+                            do {
+                                try await SMSReminderService.register(
+                                    baseURL: smsBackendURL,
+                                    token: smsAPIToken,
+                                    phone: receiverSMSPhone,
+                                    name: receiverSMSName,
+                                    amount: store.installments.first?.amount ?? 50000,
+                                    currency: "INR"
+                                )
+                                smsStatus = "Receiver SMS reminders are enabled on the backend."
+                            } catch {
+                                smsStatus = "Could not enable SMS reminders. Check the backend URL, token and server status."
+                            }
+                            smsWorking = false
+                        }
+                    }
+                    .disabled(smsWorking || !receiverSMSConsent || smsBackendURL.isEmpty || smsAPIToken.isEmpty || receiverSMSPhone.isEmpty)
+                    Button("Disable receiver SMS reminders", role: .destructive) {
+                        Task {
+                            smsWorking = true
+                            do {
+                                try await SMSReminderService.disable(baseURL: smsBackendURL, token: smsAPIToken)
+                                smsStatus = "Receiver SMS reminders disabled."
+                            } catch {
+                                smsStatus = "Could not disable SMS reminders. Check the backend connection."
+                            }
+                            smsWorking = false
+                        }
+                    }
+                    .disabled(smsWorking || smsBackendURL.isEmpty || smsAPIToken.isEmpty)
+                    if !smsStatus.isEmpty {
+                        Text(smsStatus).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section("UPI collection") {
                     Text("Payer UPI: khankgp@axl")
