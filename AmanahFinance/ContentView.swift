@@ -159,8 +159,12 @@ final class FinanceStore: ObservableObject {
             if let index = installments.firstIndex(where: {
                 Calendar.current.isDate($0.dueDate, equalTo: entry.date, toGranularity: .month) &&
                 $0.status != "Paid"
-            }) {
+            }), entry.amount >= installments[index].amount {
                 installments[index].status = "Paid"
+                let formatter = DateFormatter()
+                formatter.dateFormat = "yyyy-MM"
+                let paidMonth = formatter.string(from: installments[index].dueDate)
+                Task { await SMSReminderService.markPaid(month: paidMonth) }
             }
         }
         save()
