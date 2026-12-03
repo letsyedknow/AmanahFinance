@@ -106,7 +106,8 @@ const reminderText = (config, day) => {
 async function sendDueReminder(now = new Date()) {
   const day = Number(new Intl.DateTimeFormat("en-US", { timeZone: REMINDER_TIMEZONE, day: "numeric" }).format(now));
   if (![20, 24, 25, 26].includes(day)) return;
-  const month = new Intl.DateTimeFormat("en-CA", { timeZone: REMINDER_TIMEZONE, year: "numeric", month: "2-digit" }).format(now);
+  const monthParts = new Intl.DateTimeFormat("en-US", { timeZone: REMINDER_TIMEZONE, year: "numeric", month: "2-digit" }).formatToParts(now);
+  const month = `${monthParts.find(part => part.type === "year").value}-${monthParts.find(part => part.type === "month").value}`;
   const config = db.prepare("SELECT * FROM reminder_config WHERE id=1 AND enabled=1 AND consent=1").get();
   if (!config) return;
   if (db.prepare("SELECT 1 FROM paid_months WHERE month=?").get(month)) return;
