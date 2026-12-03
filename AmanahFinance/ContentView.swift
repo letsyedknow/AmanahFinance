@@ -58,7 +58,8 @@ enum SMSReminderService {
 
     private static func endpoint(_ baseURL: String, path: String) throws -> URL {
         guard let base = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let url = URL(string: path, relativeTo: base),
+              let relativeURL = URL(string: path, relativeTo: base),
+              let url = URL(string: relativeURL.absoluteString),
               url.scheme == "https" || url.scheme == "http" else {
             throw URLError(.badURL)
         }
