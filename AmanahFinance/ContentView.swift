@@ -89,6 +89,7 @@ struct Person: Identifiable, Codable {
     var id = UUID()
     var name: String
     var phone: String
+    var email: String? = nil
     var upiID: String
     var currency: String
     var relationship: String
@@ -701,6 +702,9 @@ struct PersonDetailView: View {
                 LabeledContent("Currency", value: person.currency)
                 LabeledContent("Opening amount", value: String(format: "%@ %.2f", person.currency, person.openingAmount))
                 LabeledContent("Phone", value: person.phone)
+                if let email = person.email, !email.isEmpty {
+                    LabeledContent("Email", value: email)
+                }
                 LabeledContent("UPI ID", value: person.upiID)
             }
             Section("Ledger entries") {
@@ -720,6 +724,7 @@ struct AddPersonView: View {
     @Environment(\.dismiss) var dismiss
     @State private var name = ""
     @State private var phone = ""
+    @State private var email = ""
     @State private var upi = ""
     @State private var currency = "INR"
     @State private var direction = "Receivable"
@@ -732,6 +737,10 @@ struct AddPersonView: View {
                 Section("Person") {
                     TextField("Name", text: $name)
                     TextField("Phone", text: $phone).keyboardType(.phonePad)
+                    TextField("Email address (optional)", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                     TextField("UPI ID /Zelle/ payment handle (optional)", text: $upi)
                 }
                 Section("Account") {
@@ -746,7 +755,8 @@ struct AddPersonView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         let value = Double(amount) ?? 0
-                        store.addPerson(Person(name: name, phone: phone, upiID: upi, currency: currency, relationship: relationship, openingAmount: value, direction: direction))
+                        let emailAddress = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.addPerson(Person(name: name, phone: phone, email: emailAddress.isEmpty ? nil : emailAddress, upiID: upi, currency: currency, relationship: relationship, openingAmount: value, direction: direction))
                         dismiss()
                     }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
