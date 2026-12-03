@@ -38,6 +38,14 @@ enum SMSReminderService {
         try await validate(request)
     }
 
+    static func sendTest(baseURL: String, token: String) async throws {
+        let url = try endpoint(baseURL, path: "/api/reminders/test")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        try await validate(request)
+    }
+
     static func markPaid(month: String) async {
         let defaults = UserDefaults.standard
         guard let baseURL = defaults.string(forKey: "smsBackendURL"),
@@ -967,6 +975,20 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(smsWorking || !receiverSMSConsent || smsBackendURL.isEmpty || smsAPIToken.isEmpty || receiverSMSPhone.isEmpty)
+                    Button(smsWorking ? "Sending…" : "Send test SMS to receiver") {
+                        Task {
+                            smsWorking = true
+                            do {
+                                try await SMSReminderService.sendTest(baseURL: smsBackendURL, token: smsAPIToken)
+                                smsStatus = "Test SMS accepted by the SMS provider. Check the receiver's phone and provider delivery logs."
+                            } catch {
+                                smsStatus = "Test SMS failed. Confirm reminders are enabled and the backend/Twilio configuration is valid."
+                            }
+                            smsWorking = false
+                        }
+                    }
+                    .disabled(smsWorking || smsBackendURL.isEmpty || smsAPIToken.isEmpty)
+
                     Button("Disable receiver SMS reminders", role: .destructive) {
                         Task {
                             smsWorking = true
