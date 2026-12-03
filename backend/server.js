@@ -78,6 +78,24 @@ app.put("/api/reminders", authorized, (req, res) => {
   res.json({ ok: true, enabled: !!enabled, timezone: REMINDER_TIMEZONE });
 });
 
+app.post("/api/reminders/test", authorized, async (_req, res) => {
+  const config = db.prepare("SELECT * FROM reminder_config WHERE id=1 AND enabled=1 AND consent=1").get();
+  if (!config) return res.status(409).json({ error: "Enable reminders with receiver consent before sending a test SMS" });
+  try {
+    const message = await sms.messages.create({
+      body: `Amanah Finance test: SMS reminders are configured for your ${config.currency} ${new Intl.NumberFormat("en-IN").format(config.amount)} repayment. No payment is due because of this test.`,
+      to: config.phone,
+      ...(TWILIO_MESSAGING_SERVICE_SID
+        ? { messagingServiceSid: TWILIO_MESSAGING_SERVICE_SID }
+        : { from: TWILIO_FROM_NUMBER })
+    });
+    res.json({ ok: true, messageSid: message.sid, status: message.status });
+  } catch (error) {
+    console.error("Test SMS failed:", error.message);
+    res.status(502).json({ error: "SMS provider rejected the test message" });
+  }
+});
+
 app.delete("/api/reminders", authorized, (_req, res) => {
   db.prepare("UPDATE reminder_config SET enabled=0 WHERE id=1").run();
   res.json({ ok: true, enabled: false });
