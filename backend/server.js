@@ -56,7 +56,7 @@ function authorized(req, res, next) {
 }
 
 function validPhone(value) {
-  return typeof value === "string" && /^\\+[1-9]\\d{7,14}$/.test(value);
+  return typeof value === "string" && /^\+[1-9]\d{7,14}$/.test(value);
 }
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
@@ -103,7 +103,7 @@ app.delete("/api/reminders", authorized, (_req, res) => {
 
 app.post("/api/reminders/paid", authorized, (req, res) => {
   const { month } = req.body || {};
-  if (typeof month !== "string" || !/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     return res.status(400).json({ error: "month must use YYYY-MM format" });
   }
   db.prepare("INSERT OR IGNORE INTO paid_months(month) VALUES (?)").run(month);
