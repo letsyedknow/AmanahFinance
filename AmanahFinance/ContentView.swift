@@ -235,6 +235,18 @@ struct DashboardView: View {
         }
     }
 
+    // Total amount already recorded against this person's account.
+    private func settledAmount(for person: Person) -> Double {
+        store.entries
+            .filter {
+                $0.personID == person.id &&
+                (person.direction == "Receivable"
+                    ? $0.kind == "Repayment received"
+                    : $0.kind == "Repayment made")
+            }
+            .reduce(0.0) { $0 + $1.amount }
+    }
+
     private func currencies(for direction: String) -> [String] {
         Array(Set(
             store.people
@@ -316,7 +328,7 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 12) {
 
                         HStack {
-                            Text("All People")
+                            Text("Person-wise overview")
                                 .font(.title3.bold())
 
                             Spacer()
@@ -373,16 +385,18 @@ struct DashboardView: View {
                                         .font(.headline)
                                         .foregroundStyle(.primary)
 
+                                        Text("Outstanding")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(
+                                                person.direction == "Receivable"
+                                                ? .green : .red
+                                            )
+
                                         Text(
-                                            person.direction == "Receivable"
-                                            ? "Owed to me"
-                                            : "I owe"
+                                            "\(person.direction == "Receivable" ? "Received" : "Paid"): \(money(settledAmount(for: person), currency: person.currency))"
                                         )
-                                        .font(.caption)
-                                        .foregroundStyle(
-                                            person.direction == "Receivable"
-                                            ? .green : .red
-                                        )
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
                                     }
 
                                     Image(systemName: "chevron.right")
